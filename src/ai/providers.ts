@@ -70,7 +70,8 @@ export function trimPrompt(
     return '';
   }
 
-  const length = encoder.encode(prompt).length;
+  const tokens = encoder.encode(prompt);
+  const length = tokens.length;
   if (length <= contextSize) {
     return prompt;
   }
@@ -79,7 +80,16 @@ export function trimPrompt(
   // on average it's 3 characters per token, so multiply by 3 to get a rough estimate of the number of characters
   const chunkSize = prompt.length - overflowTokens * 3;
   if (chunkSize < MinChunkSize) {
-    return prompt.slice(0, MinChunkSize);
+    for (let end = Math.floor(contextSize); end > 0; end--) {
+      const prefix = encoder.decode(tokens.slice(0, end));
+      if (
+        prompt.startsWith(prefix) &&
+        encoder.encode(prefix).length <= contextSize
+      ) {
+        return prefix;
+      }
+    }
+    return '';
   }
 
   const splitter = new RecursiveCharacterTextSplitter({
