@@ -7,7 +7,30 @@ const app = express();
 const port = process.env.PORT || 3051;
 
 // Middleware
-app.use(cors());
+// CORS: browsers may only call this API from localhost by default, plus any
+// origins listed in CORS_ORIGIN (comma-separated, e.g.
+// CORS_ORIGIN=https://app.example.com). Previously every origin was
+// allowed, so any website could spend the owner's LLM/search quota from a
+// visitor's browser. Non-browser clients (no Origin header) are unaffected.
+const corsAllowlist = (process.env.CORS_ORIGIN ?? '')
+  .split(',')
+  .map(o => o.trim())
+  .filter(Boolean);
+app.use(
+  cors({
+    origin(origin, callback) {
+      if (
+        !origin ||
+        corsAllowlist.includes(origin) ||
+        /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)
+      ) {
+        callback(null, true);
+      } else {
+        callback(null, false);
+      }
+    },
+  }),
+);
 app.use(express.json());
 
 // Optional API key auth: set API_KEY to require `x-api-key: <key>` (or
