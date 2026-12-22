@@ -81,8 +81,14 @@ app.post('/api/generate-report',async(req:Request,res:Response)=>{
       visitedUrls
     });
 
-    return report
-    
+    // Was `return report`, which never sent a response and hung the request.
+    return res.json({
+      success: true,
+      report,
+      learnings,
+      visitedUrls,
+    });
+
   }catch(error:unknown){
     console.error("Error in generate report API:",error)
     return res.status(500).json({
