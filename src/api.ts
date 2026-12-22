@@ -10,6 +10,41 @@ const port = process.env.PORT || 3051;
 app.use(cors());
 app.use(express.json());
 
+// Optional API key auth: set API_KEY to require `x-api-key: <key>` (or
+// `Authorization: Bearer <key>`) on every request. Unset = open, as before,
+// so local use is unchanged; set it before exposing the server, since each
+// request spends real LLM/search quota.
+app.use((req: Request, res: Response, next) => {
+  const apiKey = process.env.API_KEY;
+  if (!apiKey) return next();
+  const provided =
+    req.header('x-api-key') ||
+    req.header('authorization')?.replace(/^Bearer\s+/i, '');
+  if (provided !== apiKey) {
+    return res.status(401).json({ error: 'Unauthorized' });
+  }
+  return next();
+});
+
+// Validate request parameters. Breadth/depth multiply into search and LLM
+// calls (breadth 10 / depth 5 is ~810 searches), so unbounded values are a
+// cost hazard; limits match the CLI's recommended ranges.
+function parseResearchParams(body: any):
+  | { query: string; breadth: number; depth: number }
+  | { error: string } {
+  const { query, depth = 3, breadth = 3 } = body ?? {};
+  if (typeof query !== 'string' || !query.trim()) {
+    return { error: 'Query is required' };
+  }
+  if (!Number.isInteger(breadth) || breadth < 1 || breadth > 10) {
+    return { error: 'Breadth must be an integer between 1 and 10' };
+  }
+  if (!Number.isInteger(depth) || depth < 1 || depth > 5) {
+    return { error: 'Depth must be an integer between 1 and 5' };
+  }
+  return { query, breadth, depth };
+}
+
 // Helper function for consistent logging
 function log(...args: any[]) {
   console.log(...args);
@@ -18,11 +53,11 @@ function log(...args: any[]) {
 // API endpoint to run research
 app.post('/api/research', async (req: Request, res: Response) => {
   try {
-    const { query, depth = 3, breadth = 3 } = req.body;
-
-    if (!query) {
-      return res.status(400).json({ error: 'Query is required' });
+    const params = parseResearchParams(req.body);
+    if ('error' in params) {
+      return res.status(400).json({ error: params.error });
     }
+    const { query, depth, breadth } = params;
 
     log('\nStarting research...\n');
 
@@ -61,10 +96,11 @@ app.post('/api/research', async (req: Request, res: Response) => {
 // generate report API
 app.post('/api/generate-report',async(req:Request,res:Response)=>{
   try{
-    const {query,depth = 3,breadth=3 } = req.body;
-    if(!query){
-      return res.status(400).json({error:'Query is required'});
+    const params = parseResearchParams(req.body);
+    if ('error' in params) {
+      return res.status(400).json({ error: params.error });
     }
+    const { query, depth, breadth } = params;
     log('\n Starting research...\n')
     const {learnings,visitedUrls} = await deepResearch({
       query,
