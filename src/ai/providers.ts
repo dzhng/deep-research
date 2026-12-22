@@ -77,6 +77,35 @@ export function countTokens(text: string): number {
   return Math.max(0, encoder.encode(broken).length - inserted);
 }
 
+// Exact counting is slow on large CJK text even with punctuation
+// (~1.5-3s for 80-160k chars), and trimPrompt only needs density, not an
+// exact count. Above this size, estimate from three samples (start,
+// middle, end) so heterogeneous text is still represented.
+const ExactCountLimit = 60_000;
+
+function estimateTokens(text: string): number {
+  if (text.length <= ExactCountLimit) {
+    return countTokens(text);
+  }
+  const sampleSize = 4_000;
+  const starts = [
+    0,
+    Math.floor(text.length / 2 - sampleSize / 2),
+    text.length - sampleSize,
+  ];
+  let sampledTokens = 0;
+  let sampledChars = 0;
+  for (const start of starts) {
+    let sample = text.slice(start, start + sampleSize);
+    // Avoid splitting a surrogate pair at the sample edge.
+    const last = sample.charCodeAt(sample.length - 1);
+    if (last >= 0xd800 && last <= 0xdbff) sample = sample.slice(0, -1);
+    sampledTokens += countTokens(sample);
+    sampledChars += sample.length;
+  }
+  return Math.ceil((sampledTokens / sampledChars) * text.length);
+}
+
 // Cut at the last separator at or before `target`, if one is reasonably
 // close, so trimmed text does not end mid-sentence or mid-word.
 function cutAtBoundary(prompt: string, target: number): string {
@@ -105,8 +134,12 @@ export function trimPrompt(
     return '';
   }
 
-  const tokens = countTokens(prompt);
-  if (tokens <= contextSize) {
+  const tokens = estimateTokens(prompt);
+  // For large text the count is a sample estimate; only trust it to pass
+  // the text through untrimmed with a safety margin.
+  const passThroughLimit =
+    prompt.length > ExactCountLimit ? contextSize * 0.95 : contextSize;
+  if (tokens <= passThroughLimit) {
     return prompt;
   }
 
@@ -115,8 +148,10 @@ export function trimPrompt(
   let target = Math.floor((contextSize / tokens) * prompt.length * 0.98);
   for (let attempt = 0; attempt < 4; attempt++) {
     const trimmed = cutAtBoundary(prompt, Math.max(1, target));
-    const trimmedTokens = countTokens(trimmed);
-    if (trimmedTokens <= contextSize) {
+    const trimmedTokens = estimateTokens(trimmed);
+    const limit =
+      trimmed.length > ExactCountLimit ? contextSize * 0.97 : contextSize;
+    if (trimmedTokens <= limit) {
       return trimmed;
     }
     target = Math.floor(target * (contextSize / trimmedTokens) * 0.98);
