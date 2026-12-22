@@ -19,13 +19,40 @@ const rl = readline.createInterface({
   output: process.stdout,
 });
 
-// Helper function to get user input
-function askQuestion(query: string): Promise<string> {
-  return new Promise(resolve => {
-    rl.question(query, answer => {
-      resolve(answer);
-    });
-  });
+// Queue incoming lines instead of rl.question per prompt: with piped stdin
+// all lines arrive at once and rl.question drops every line after the
+// first, silently exiting 0 with no report. The queue serves interactive
+// and piped input identically, and EOF before an answer is an error.
+const lineQueue: string[] = [];
+const lineWaiters: Array<(line: string | null) => void> = [];
+let stdinClosed = false;
+rl.on('line', line => {
+  const waiter = lineWaiters.shift();
+  if (waiter) waiter(line);
+  else lineQueue.push(line);
+});
+rl.on('close', () => {
+  stdinClosed = true;
+  for (const waiter of lineWaiters.splice(0)) waiter(null);
+});
+
+async function askQuestion(query: string): Promise<string> {
+  process.stdout.write(query);
+  const line =
+    lineQueue.shift() ??
+    (stdinClosed
+      ? null
+      : await new Promise<string | null>(resolve => lineWaiters.push(resolve)));
+  if (line === null) {
+    throw new Error('Input ended before all questions were answered');
+  }
+  return line;
+}
+
+function clampInt(value: string, fallback: number, min: number, max: number) {
+  const parsed = parseInt(value, 10);
+  if (Number.isNaN(parsed)) return fallback;
+  return Math.min(max, Math.max(min, parsed));
 }
 
 // run the agent
@@ -36,18 +63,18 @@ async function run() {
   const initialQuery = await askQuestion('What would you like to research? ');
 
   // Get breath and depth parameters
-  const breadth =
-    parseInt(
-      await askQuestion(
-        'Enter research breadth (recommended 2-10, default 4): ',
-      ),
-      10,
-    ) || 4;
-  const depth =
-    parseInt(
-      await askQuestion('Enter research depth (recommended 1-5, default 2): '),
-      10,
-    ) || 2;
+  const breadth = clampInt(
+    await askQuestion('Enter research breadth (recommended 2-10, default 4): '),
+    4,
+    1,
+    10,
+  );
+  const depth = clampInt(
+    await askQuestion('Enter research depth (recommended 1-5, default 2): '),
+    2,
+    1,
+    5,
+  );
   const isReport =
     (await askQuestion(
       'Do you want to generate a long report or a specific answer? (report/answer, default report): ',
@@ -117,4 +144,7 @@ ${followUpQuestions.map((q: string, i: number) => `Q: ${q}\nA: ${answers[i]}`).j
   rl.close();
 }
 
-run().catch(console.error);
+run().catch(error => {
+  console.error(error instanceof Error ? error.message : error);
+  process.exit(1);
+});
