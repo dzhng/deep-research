@@ -110,7 +110,7 @@ ${followUpQuestions.map((q: string, i: number) => `Q: ${q}\nA: ${answers[i]}`).j
 
   log('\nStarting research...\n');
 
-  const { learnings, visitedUrls } = await deepResearch({
+  const { learnings, citedLearnings, visitedUrls } = await deepResearch({
     query: combinedQuery,
     breadth,
     depth,
@@ -123,7 +123,7 @@ ${followUpQuestions.map((q: string, i: number) => `Q: ${q}\nA: ${answers[i]}`).j
   if (isReport) {
     const report = await writeFinalReport({
       prompt: combinedQuery,
-      learnings,
+      learnings: citedLearnings,
       visitedUrls,
     });
 
@@ -133,7 +133,7 @@ ${followUpQuestions.map((q: string, i: number) => `Q: ${q}\nA: ${answers[i]}`).j
   } else {
     const answer = await writeFinalAnswer({
       prompt: combinedQuery,
-      learnings,
+      learnings: citedLearnings,
     });
 
     await fs.writeFile('answer.md', answer, 'utf-8');

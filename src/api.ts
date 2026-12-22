@@ -61,7 +61,7 @@ app.post('/api/research', async (req: Request, res: Response) => {
 
     log('\nStarting research...\n');
 
-    const { learnings, visitedUrls } = await deepResearch({
+    const { learnings, citedLearnings, visitedUrls } = await deepResearch({
       query,
       breadth,
       depth,
@@ -74,7 +74,7 @@ app.post('/api/research', async (req: Request, res: Response) => {
 
     const answer = await writeFinalAnswer({
       prompt: query,
-      learnings,
+      learnings: citedLearnings,
     });
 
     // Return the results
@@ -82,6 +82,7 @@ app.post('/api/research', async (req: Request, res: Response) => {
       success: true,
       answer,
       learnings,
+      citedLearnings,
       visitedUrls,
     });
   } catch (error: unknown) {
@@ -102,7 +103,7 @@ app.post('/api/generate-report',async(req:Request,res:Response)=>{
     }
     const { query, depth, breadth } = params;
     log('\n Starting research...\n')
-    const {learnings,visitedUrls} = await deepResearch({
+    const {learnings,citedLearnings,visitedUrls} = await deepResearch({
       query,
       breadth,
       depth
@@ -113,7 +114,7 @@ app.post('/api/generate-report',async(req:Request,res:Response)=>{
     );
     const report = await writeFinalReport({
       prompt:query,
-      learnings,
+      learnings: citedLearnings,
       visitedUrls
     });
 
@@ -122,6 +123,7 @@ app.post('/api/generate-report',async(req:Request,res:Response)=>{
       success: true,
       report,
       learnings,
+      citedLearnings,
       visitedUrls,
     });
 
