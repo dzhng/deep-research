@@ -51,7 +51,7 @@ async function generateSerpQueries({
   const res = await generateObject({
     model: getModel(),
     system: systemPrompt(),
-    prompt: `Given the following prompt from the user, generate a list of SERP queries to research the topic. Return a maximum of ${numQueries} queries, but feel free to return less if the original prompt is clear. Make sure each query is unique and not similar to each other: <prompt>${query}</prompt>\n\n${
+    prompt: `Given the following prompt from the user, generate a list of SERP queries to research the topic. Return a maximum of ${numQueries} queries, but feel free to return less if the original prompt is clear. Make sure each query is unique and not similar to each other. Keep each query concise (under 12 words); search engines handle short natural queries better than long keyword lists: <prompt>${query}</prompt>\n\n${
       learnings
         ? `Here are some learnings from previous research, use them to generate more specific queries: ${learnings.join(
             '\n',
@@ -180,6 +180,7 @@ export async function deepResearch({
   learnings = [],
   visitedUrls = [],
   onProgress,
+  seenQueries = new Set<string>(),
 }: {
   query: string;
   breadth: number;
@@ -187,6 +188,9 @@ export async function deepResearch({
   learnings?: string[];
   visitedUrls?: string[];
   onProgress?: (progress: ResearchProgress) => void;
+  // Internal: normalized queries already searched in this run, shared
+  // across recursion so duplicate queries are never searched twice.
+  seenQueries?: Set<string>;
 }): Promise<ResearchResult> {
   const progress: ResearchProgress = {
     currentDepth: depth,
@@ -202,10 +206,31 @@ export async function deepResearch({
     onProgress?.(progress);
   };
 
-  const serpQueries = await generateSerpQueries({
-    query,
-    learnings,
-    numQueries: breadth,
+  let generatedQueries;
+  try {
+    generatedQueries = await generateSerpQueries({
+      query,
+      learnings,
+      numQueries: breadth,
+    });
+  } catch (e) {
+    // A failure deep in the tree must not discard research already done;
+    // only a failure with nothing banked yet is fatal.
+    if (learnings.length > 0) {
+      log(`Error generating queries, keeping ${learnings.length} learnings: `, e);
+      return { learnings, visitedUrls };
+    }
+    throw e;
+  }
+
+  const serpQueries = generatedQueries.filter(q => {
+    const key = q.query.trim().toLowerCase().replace(/\s+/g, ' ');
+    if (seenQueries.has(key)) {
+      log(`Skipping duplicate query: ${q.query}`);
+      return false;
+    }
+    seenQueries.add(key);
+    return true;
   });
 
   reportProgress({
@@ -218,6 +243,7 @@ export async function deepResearch({
   const results = await Promise.all(
     serpQueries.map(serpQuery =>
       limit(async () => {
+        let collectedUrls: string[] = [];
         try {
           const result = await firecrawl.search(serpQuery.query, {
             timeout: 15000,
@@ -227,6 +253,7 @@ export async function deepResearch({
 
           // Collect URLs from this search
           const newUrls = compact(result.data.map(item => item.url));
+          collectedUrls = newUrls;
           const newBreadth = Math.ceil(breadth / 2);
           const newDepth = depth - 1;
 
@@ -260,6 +287,7 @@ export async function deepResearch({
               learnings: allLearnings,
               visitedUrls: allUrls,
               onProgress,
+              seenQueries,
             });
           } else {
             reportProgress({
@@ -278,9 +306,10 @@ export async function deepResearch({
           } else {
             log(`Error running query: ${serpQuery.query}: `, e);
           }
+          // Preserve everything banked so far instead of discarding it.
           return {
-            learnings: [],
-            visitedUrls: [],
+            learnings,
+            visitedUrls: [...visitedUrls, ...collectedUrls],
           };
         }
       }),
@@ -288,7 +317,9 @@ export async function deepResearch({
   );
 
   return {
-    learnings: [...new Set(results.flatMap(r => r.learnings))],
-    visitedUrls: [...new Set(results.flatMap(r => r.visitedUrls))],
+    learnings: [...new Set([...learnings, ...results.flatMap(r => r.learnings)])],
+    visitedUrls: [
+      ...new Set([...visitedUrls, ...results.flatMap(r => r.visitedUrls)]),
+    ],
   };
 }
