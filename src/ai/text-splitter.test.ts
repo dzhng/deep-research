@@ -54,15 +54,18 @@ describe('RecursiveCharacterTextSplitter', () => {
   it('Should handle special characters and large texts', () => {
     const largeText = 'A'.repeat(1000);
     splitter.chunkSize = 200;
+    splitter.chunkOverlap = 0; // expectation below assumes no overlap
     assert.deepEqual(
       splitter.splitText(largeText),
       Array(5).fill('A'.repeat(200))
     );
 
     const specialCharText = 'Hello!@# world$%^ &*( this) is+ a-test';
+    splitter.chunkSize = 10;
+    splitter.chunkOverlap = 0;
     assert.deepEqual(
       splitter.splitText(specialCharText),
-      ['Hello!@#', 'world$%^', '&*( this)', 'is+', 'a-test']
+      ['Hello!@#', 'world$%^', '&*( this)', 'is+ a-test'] // last two fit in one 10-char chunk
     );
   });
 

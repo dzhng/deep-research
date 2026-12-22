@@ -44,7 +44,7 @@ abstract class TextSplitter implements TextSplitterParams {
     let total = 0;
     for (const d of splits) {
       const _len = d.length;
-      if (total + _len >= this.chunkSize) {
+      if (total + _len > this.chunkSize) {
         if (total > this.chunkSize) {
           console.warn(
             `Created a chunk of size ${total}, +
@@ -96,6 +96,11 @@ export class RecursiveCharacterTextSplitter
   }
 
   splitText(text: string): string[] {
+    // Re-validate here: chunkSize/chunkOverlap are public fields and may
+    // have been mutated after construction.
+    if (this.chunkOverlap >= this.chunkSize) {
+      throw new Error('Cannot have chunkOverlap >= chunkSize');
+    }
     const finalChunks: string[] = [];
 
     // Get appropriate separator to use
